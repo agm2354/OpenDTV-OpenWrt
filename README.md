@@ -18,6 +18,18 @@ and testing with the router and dongles are still required, including firmware
 loading, signal lock, scanning, EPG, reconnects and multi-viewer streaming.
 The driver uses libusb in userspace; it is not a Linux kernel DVB driver.
 
+## Install the prebuilt test APKs
+
+Unsigned test packages for OpenWrt 25.12.5 (`aarch64_cortex-a53`) are on the
+[Releases page](https://github.com/agm2354/OpenDTV-OpenWrt/releases). They are
+untested on hardware. Copy both `.apk` files to `/tmp` on the router, then run:
+
+```sh
+apk add --allow-untrusted /tmp/opendtv-it9175-*.apk /tmp/opendtv-server-*.apk
+/etc/init.d/opendtv-server enable
+/etc/init.d/opendtv-server restart
+```
+
 ## Build for the Telstra AW1000
 
 Use an OpenWrt SDK or build tree matching the exact OpenWrt release and target
