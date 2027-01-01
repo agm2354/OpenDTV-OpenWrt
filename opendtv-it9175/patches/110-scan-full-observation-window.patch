@@ -1,0 +1,110 @@
+diff --git a/crates/tuner/src/channels.rs b/crates/tuner/src/channels.rs
+index f5360eb..05ec14b 100644
+--- a/crates/tuner/src/channels.rs
++++ b/crates/tuner/src/channels.rs
+@@ -51,10 +51,12 @@ pub struct ScanProgress {
+     pub signal: Option<SignalStatus>,
+ }
+
+-/// How long to read the TS of a locked multiplex: until PAT, PMTs, SDT and NIT are in, or until the basic tables
+-/// are in and `BASIC_WAIT` passed, at most `MAX_WAIT`.
+-const BASIC_WAIT: Duration = Duration::from_secs(4);
+-const MAX_WAIT: Duration = Duration::from_secs(9);
++/// Observe each locked multiplex long enough for later service tables to arrive.
++const SCAN_WAIT: Duration = Duration::from_secs(10);
++
++fn keep_reading_tables(cancel: &AtomicBool, elapsed: Duration) -> bool {
++    !cancel.load(Ordering::Relaxed) && elapsed < SCAN_WAIT
++}
+
+ /// Reads the TS of the currently tuned multiplex and returns its demux. Stops early on `cancel`.
+ pub fn read_tables(stick: &Stick, cancel: &AtomicBool) -> Result<Demux> {
+@@ -67,14 +69,7 @@ pub fn read_tables(stick: &Stick, cancel: &AtomicBool) -> Result<Demux> {
+             pk.feed(chunk, |p| d.packet(p));
+             true
+         },
+-        || {
+-            if cancel.load(Ordering::Relaxed) {
+-                return false;
+-            }
+-            let t = start.elapsed();
+-            let d = demux.lock().unwrap();
+-            !(d.is_complete() || (d.has_basic_info() && t >= BASIC_WAIT) || t >= MAX_WAIT)
+-        },
++        || keep_reading_tables(cancel, start.elapsed()),
+     )?;
+     Ok(demux.into_inner().unwrap())
+ }
+@@ -164,10 +159,72 @@ pub fn scan(
+
+ #[cfg(test)]
+ mod tests {
++    use super::*;
++    use crate::ts::{crc32_mpeg, PKT};
++
++    fn section(table_id: u8, id: u16, body: &[u8]) -> Vec<u8> {
++        let len = 5 + body.len() + 4;
++        let mut section = vec![table_id, 0xB0 | (len >> 8) as u8, len as u8];
++        section.extend_from_slice(&id.to_be_bytes());
++        section.extend_from_slice(&[0xC1, 0, 0]);
++        section.extend_from_slice(body);
++        section.extend_from_slice(&crc32_mpeg(&section).to_be_bytes());
++        section
++    }
++
++    fn feed(demux: &mut Demux, pid: u16, section: &[u8], cc: u8) {
++        let mut packet = [0xFF; PKT];
++        packet[0] = 0x47;
++        packet[1] = 0x40 | (pid >> 8) as u8;
++        packet[2] = pid as u8;
++        packet[3] = 0x10 | cc;
++        packet[4] = 0;
++        packet[5..5 + section.len()].copy_from_slice(section);
++        demux.packet(&packet);
++    }
++
+     #[test]
+     fn raster() {
+         assert_eq!(super::uhf_center_khz(14), 473_143);
+         assert_eq!(super::uhf_center_khz(23), 527_143);
+         assert_eq!(super::uhf_center_khz(51), 695_143);
+     }
++
++    #[test]
++    fn scan_keeps_reading_for_late_services_and_stops_on_cancel() {
++        let cancel = AtomicBool::new(false);
++        let mut demux = Demux::new();
++        feed(&mut demux, 0, &section(0x00, 1, &[0, 1, 0xE1, 0]), 0);
++        feed(
++            &mut demux,
++            0x100,
++            &section(0x02, 1, &[0xE2, 0, 0xF0, 0, 0x1B, 0xE2, 0, 0xF0, 0]),
++            0,
++        );
++        feed(&mut demux, 0x11, &section(0x42, 1, &[0, 1, 0xFF]), 0);
++        feed(&mut demux, 0x10, &section(0x40, 1, &[0xF0, 0, 0xF0, 0]), 0);
++        assert!(demux.is_complete());
++        assert_eq!(channels_of(&demux, 14, 473_143, None).len(), 1);
++        assert!(keep_reading_tables(&cancel, Duration::from_secs(1)));
++        assert!(keep_reading_tables(&cancel, Duration::from_secs(9)));
++
++        feed(
++            &mut demux,
++            0,
++            &section(0x00, 1, &[0, 1, 0xE1, 0, 0, 2, 0xE1, 1]),
++            1,
++        );
++        feed(
++            &mut demux,
++            0x101,
++            &section(0x02, 2, &[0xE2, 1, 0xF0, 0, 0x1B, 0xE2, 1, 0xF0, 0]),
++            0,
++        );
++        let channels = channels_of(&demux, 14, 473_143, None);
++        assert_eq!(channels.len(), 2);
++        assert_eq!(channels[1].service_id, 2);
++        assert!(!keep_reading_tables(&cancel, Duration::from_secs(10)));
++        cancel.store(true, Ordering::Relaxed);
++        assert!(!keep_reading_tables(&cancel, Duration::ZERO));
++    }
+ }

@@ -13,8 +13,8 @@ multiplex are intended to share a tuner; different multiplexes require separate
 dongles. The server attempts to reconnect interrupted streams when a tuner
 returns.
 
-**This is experimental, not a tested release.** An AW1000 OpenWrt SDK build
-and testing with the router and dongles are still required, including firmware
+**This is experimental, not a tested release.** Testing with the router and
+dongles is still required, including firmware
 loading, signal lock, scanning, EPG, reconnects and multi-viewer streaming.
 The driver uses libusb in userspace; it is not a Linux kernel DVB driver.
 
@@ -22,10 +22,11 @@ The driver uses libusb in userspace; it is not a Linux kernel DVB driver.
 
 Unsigned test packages for OpenWrt 25.12.5 (`aarch64_cortex-a53`) are on the
 [Releases page](https://github.com/agm2354/OpenDTV-OpenWrt/releases). They are
-untested on hardware. Copy both `.apk` files to `/tmp` on the router, then run:
+untested on hardware. Copy the two APKs from the same release to `/tmp` on the
+router, then run (adjust the filenames if using a newer release):
 
 ```sh
-apk add --allow-untrusted /tmp/opendtv-it9175-*.apk /tmp/opendtv-server-*.apk
+apk add --allow-untrusted /tmp/opendtv-it9175-2026.11.21-r2.apk /tmp/opendtv-server-0.1.0-r1.apk
 /etc/init.d/opendtv-server enable
 /etc/init.d/opendtv-server restart
 ```
@@ -75,7 +76,8 @@ and `tune` captures the full multiplex. The service runs as root for USB access.
 Its HTTP interface has **no authentication or encryption**: restrict access to
 a trusted LAN and do not expose port 9981 to the internet.
 
-Scans cover UHF channels 14-51 and require an idle tuner. Empty or failed scans
+Scans cover UHF channels 14-51, observe each locked frequency for 10 seconds,
+and require an idle tuner. Empty or failed scans
 keep the existing channel list. Scheduled scans use the router's local time and
 only run while the service is running. Broadcast guide data depends on what the
 stations transmit and may be incomplete.
