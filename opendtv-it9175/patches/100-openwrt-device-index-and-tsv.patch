@@ -1,0 +1,58 @@
+--- a/crates/tuner/src/bin/stick-cli.rs
++++ b/crates/tuner/src/bin/stick-cli.rs
+@@ -23,7 +23,7 @@
+         Some("status") => status(&args[1..]),
+         Some("tune") => tune(&args[1..]),
+         Some("demux") => demux_file(&args[1..]),
+-        Some("reset") => Stick::open(None, 0)
++        Some("reset") => Stick::open(None, device_index())
+             .and_then(|s| s.reset_device())
+             .map_err(|e| e.into()),
+         Some("filter") => filter_file(&args[1..]),
+@@ -44,6 +44,13 @@
+     std::env::args().any(|a| a == "-v")
+ }
+ 
++fn device_index() -> usize {
++    std::env::var("STICK_DEVICE_INDEX")
++        .ok()
++        .and_then(|value| value.parse().ok())
++        .unwrap_or(0)
++}
++
+ fn flush_log(s: &Stick) {
+     let l = s.drain_log();
+     if verbose() && !l.trim().is_empty() {
+@@ -52,7 +59,7 @@
+ }
+ 
+ fn open() -> Result<Stick, Box<dyn std::error::Error>> {
+-    let s = Stick::open(None, 0)?;
++    let s = Stick::open(None, device_index())?;
+     let t0 = Instant::now();
+     let r = s.init();
+     flush_log(&s);
+@@ -174,6 +181,23 @@
+         flush_log(&s);
+     })?;
+     eprintln!();
++    if args.iter().any(|arg| arg == "--tsv") {
++        for channel in &list {
++            let clean = |value: &str| {
++                value.replace('\t', " ").replace('\r', " ").replace('\n', " ")
++            };
++            println!(
++                "{}\t{}\t{}\t{}\t{}\t{}",
++                channel.physical,
++                channel.freq_khz,
++                channel.service_id,
++                clean(&channel.virtual_number),
++                clean(&channel.name),
++                clean(&channel.provider)
++            );
++        }
++        return Ok(());
++    }
+     for c in &list {
+         println!(
+             "ch {:2}  {:6} sid 0x{:04X}  {:8}  {:<24} {}  [{}/{}]",
